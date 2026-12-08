@@ -172,6 +172,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/{id}', [SupplierNonConformityController::class, 'destroy']);
 
         // Step-based updates
+        Route::put('/{id}/step/1', [SupplierNonConformityController::class, 'updateStep1']);
         Route::put('/{id}/step/2', [SupplierNonConformityController::class, 'updateStep2']);
         Route::put('/{id}/step/3', [SupplierNonConformityController::class, 'updateStep3']);
         Route::put('/{id}/step/4', [SupplierNonConformityController::class, 'updateStep4']);

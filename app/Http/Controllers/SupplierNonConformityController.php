@@ -57,6 +57,17 @@ class SupplierNonConformityController extends Controller
         return response()->json($ncf, 201);
     }
 
+    public function updateStep1(StoreNcfStep1Request $request, int $id): JsonResponse
+    {
+        $ncf = SupplierNonConformity::findOrFail($id);
+
+        // Don't touch reference, status or current_step:
+        // editing step 1 must not regenerate the reference or reset progress.
+        $ncf->update($request->validated());
+
+        return response()->json($ncf);
+    }
+
     /**
      * PUT /api/ncf/{id}/step/2
      */
