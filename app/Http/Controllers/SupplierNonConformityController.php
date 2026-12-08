@@ -101,9 +101,11 @@ class SupplierNonConformityController extends Controller
     {
         $ncf = SupplierNonConformity::findOrFail($id);
 
-        $data = collect($request->validated())
-            ->except('date_previsionnelle')
-            ->all();
+        $data = $request->validated();
+
+        if ($ncf->date_previsionnelle) {
+            unset($data['date_previsionnelle']);
+        }
 
         $ncf->update([...$data, 'current_step' => 4]);
 
