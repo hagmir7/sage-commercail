@@ -100,7 +100,12 @@ class SupplierNonConformityController extends Controller
     public function updateStep4(UpdateNcfStep4Request $request, int $id): JsonResponse
     {
         $ncf = SupplierNonConformity::findOrFail($id);
-        $ncf->update([...$request->validated(), 'current_step' => 4]);
+
+        $data = collect($request->validated())
+            ->except('date_previsionnelle')
+            ->all();
+
+        $ncf->update([...$data, 'current_step' => 4]);
 
         return response()->json($ncf);
     }
