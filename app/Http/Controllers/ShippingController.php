@@ -22,90 +22,93 @@ class ShippingController extends Controller
     }
 
 
-public function store(Request $request)
-{
-    $validator = Validator::make($request->all(), [
-        'shipping_date'                   => 'required|date',
-        'document_id'                     => 'required',
-        'total_articles'                  => 'required|numeric',
-        'user_id'                         => 'required|exists:users,id',
-        'criteria'                        => 'nullable|array',
-        'criteria.*.shipping_criteria_id' => 'required_with:criteria|exists:shipping_criterias,id',
-        'criteria.*.status'               => 'required_with:criteria|string',
-        'criteria.*.note'                 => 'nullable|string',
-    ]);
-
-    if ($validator->fails()) {
-        return response()->json([
-            'message' => 'Validation failed.',
-            'errors'  => $validator->errors(),
-        ], 422);
-    }
-
-    $validated = $validator->validated();
-
-    DB::beginTransaction();
-
-    $documentId = str_contains($validated['document_id'], 'PL')
-        ? Document::where('piece', $validated['document_id'])->value('id')
-        : $validated['document_id'];
-
-    $count_lines = Document::find($documentId)->lines()->where("company_id", auth()->user()->company_id)->count();
-    if ($count_lines != (int) $request->total_articles) {
-        return response()->json([
-          'message' => 'Nombre d’articles avec contrôle non conforme',
-        ], 406);
-    }
-
-        
-    try {
-        $shipping = Shipping::create([
-            'code'            => $this->generateReference(),
-            'shipping_date'   => $validated['shipping_date'],
-            'document_id'     => $documentId,
-            'user_id'         => $validated['user_id'],
-            'validation_date' => now(),
+    public function store(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'shipping_date'                   => 'required|date',
+            'document_id'                     => 'required',
+            'total_articles'                  => 'nullable|numeric',
+            'user_id'                         => 'required|exists:users,id',
+            'criteria'                        => 'nullable|array',
+            'criteria.*.shipping_criteria_id' => 'required_with:criteria|exists:shipping_criterias,id',
+            'criteria.*.status'               => 'required_with:criteria|string',
+            'criteria.*.note'                 => 'nullable|string',
         ]);
 
-        if (!empty($validated['criteria'])) {
-            $shipping->criteria()->createMany($validated['criteria']);
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors'  => $validator->errors(),
+            ], 422);
         }
 
-        DB::table('document_companies')
-            ->where('document_id', $shipping->document_id)
-            ->where('company_id', auth()->user()->company_id)
-            ->update(['status_id' => 14]);
-        
-        DB::table('lines')
-            ->where('document_id', $shipping->document_id)
-            ->where('company_id', auth()->user()->company_id)
-            ->update(['status_id' => 14]);
+        $validated = $validator->validated();
+
+        $documentId = str_contains($validated['document_id'], 'PL')
+            ? Document::where('piece', $validated['document_id'])->value('id')
+            : $validated['document_id'];
+
+        // Only check the article count when total_articles is provided
+        if (isset($validated['total_articles'])) {
+            $count_lines = Document::find($documentId)
+                ->lines()
+                ->where('company_id', auth()->user()->company_id)
+                ->count();
+
+            if ($count_lines != (int) $validated['total_articles']) {
+                return response()->json([
+                    'message' => 'Nombre d’articles avec contrôle non conforme',
+                ], 406);
+            }
+        }
+
+        DB::beginTransaction();
+
+        try {
+            $shipping = Shipping::create([
+                'code'            => $this->generateReference(),
+                'shipping_date'   => $validated['shipping_date'],
+                'document_id'     => $documentId,
+                'user_id'         => $validated['user_id'],
+                'validation_date' => now(),
+            ]);
+
+            if (!empty($validated['criteria'])) {
+                $shipping->criteria()->createMany($validated['criteria']);
+            }
+
+            DB::table('document_companies')
+                ->where('document_id', $shipping->document_id)
+                ->where('company_id', auth()->user()->company_id)
+                ->update(['status_id' => 14]);
+
+            DB::table('lines')
+                ->where('document_id', $shipping->document_id)
+                ->where('company_id', auth()->user()->company_id)
+                ->update(['status_id' => 14]);
 
             $document = Document::find($shipping->document_id);
             $document->companies()->syncWithoutDetaching([
                 auth()->user()->company_id => [
-                    'delivery_date' => now()
+                    'delivery_date' => now(),
                 ],
             ]);
 
-        DB::commit();
+            DB::commit();
 
-        return response()->json([
-            'message'  => 'Shipping created successfully.',
-            'shipping' => $shipping->load('criteria', 'document', 'user'),
-        ], 201);
+            return response()->json([
+                'message'  => 'Shipping created successfully.',
+                'shipping' => $shipping->load('criteria', 'document', 'user'),
+            ], 201);
+        } catch (\Exception $e) {
+            DB::rollBack();
 
-
-
-    } catch (\Exception $e) {
-        DB::rollBack();
-
-        return response()->json([
-            'message' => 'Failed to create shipping.',
-            'error'   => $e->getMessage(),
-        ], 500);
+            return response()->json([
+                'message' => 'Failed to create shipping.',
+                'error'   => $e->getMessage(),
+            ], 500);
+        }
     }
-}
 
 
     public function print(Shipping $shipping)
