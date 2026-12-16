@@ -934,6 +934,11 @@ class DocenteteController extends Controller
                 ),
             };
 
+            // La fabrication doit obligatoirement avoir un rôle suivant
+            if ($role->name === 'fabrication' && !Role::whereKey($next_role)->exists()) {
+                throw new \Exception('Veuillez sélectionner le rôle suivant après la fabrication.');
+            }
+
             $lineData = $request->lines;
 
             $lineIds = [];
@@ -954,17 +959,37 @@ class DocenteteController extends Controller
                 throw new \Exception("No lines selected");
             }
 
-            $lines = Line::whereIn('id', $lineIds)->get();
+            $lineIds = array_unique($lineIds);
 
-            if ($lines->isEmpty()) {
-                throw new \Exception("No lines found");
+            // Lock the rows so two requests can't change them at the same time
+            $lines = Line::whereIn('id', $lineIds)->lockForUpdate()->get();
+
+            if ($lines->count() !== count($lineIds)) {
+                throw new \Exception('Certaines lignes sont introuvables.');
+            }
+
+            if ($lines->map(fn($line) => $line->document?->id)->unique()->count() > 1) {
+                throw new \Exception('Les lignes doivent appartenir au même document.');
+            }
+
+            $fabricationRoleId = Role::where('name', 'fabrication')->value('id');
+
+            foreach ($lines as $line) {
+                if ($line->validated == 1 || $line->complation_date) {
+                    throw new \Exception("La ligne {$line->id} est verrouillée.");
+                }
+
+                // Don't overwrite a line still in fabrication
+                if ($line->role_id == $fabricationRoleId && !auth()->user()->hasRole('preparation')) {
+                    throw new \Exception("La ligne {$line->id} est déjà en fabrication.");
+                }
             }
 
             /*
-        |--------------------------------------------------------------------------
-        | Get document
-        |--------------------------------------------------------------------------
-        */
+            |--------------------------------------------------------------------------
+            | Get document
+            |--------------------------------------------------------------------------
+            */
 
             $document = $lines->first()->document;
 
@@ -973,10 +998,10 @@ class DocenteteController extends Controller
             }
 
             /*
-        |--------------------------------------------------------------------------
-        | Generate fabrication code
-        |--------------------------------------------------------------------------
-        */
+            |--------------------------------------------------------------------------
+            | Generate fabrication code
+            |--------------------------------------------------------------------------
+            */
 
             if (
                 $role->name === 'fabrication' &&
@@ -987,10 +1012,10 @@ class DocenteteController extends Controller
             }
 
             /*
-        |--------------------------------------------------------------------------
-        | Update document
-        |--------------------------------------------------------------------------
-        */
+            |--------------------------------------------------------------------------
+            | Update document
+            |--------------------------------------------------------------------------
+            */
 
             $document->update([
                 'status_id' => $status == 7 ? 7 : 2,
@@ -998,22 +1023,17 @@ class DocenteteController extends Controller
             ]);
 
             /*
-        |--------------------------------------------------------------------------
-        | Update document_companies pivot
-        |--------------------------------------------------------------------------
-        */
+            |--------------------------------------------------------------------------
+            | Update document_companies pivot
+            |--------------------------------------------------------------------------
+            */
 
             $pivotData = [
                 'status_id' => $status,
                 'updated_at' => now(),
             ];
 
-            /*
-        |--------------------------------------------------------------------------
-        | If selected role is 19 = cutting
-        |--------------------------------------------------------------------------
-        */
-
+            // If selected role is 19 = cutting
             if ((int) $role->id === 19) {
                 $pivotData['cutted_at'] = now();
                 $pivotData['cutted_by'] = auth()->id();
@@ -1038,10 +1058,10 @@ class DocenteteController extends Controller
             );
 
             /*
-        |--------------------------------------------------------------------------
-        | Update each line
-        |--------------------------------------------------------------------------
-        */
+            |--------------------------------------------------------------------------
+            | Update each line
+            |--------------------------------------------------------------------------
+            */
 
             foreach ($lines as $line) {
 
@@ -1050,8 +1070,6 @@ class DocenteteController extends Controller
                     'status_id' => $status,
                     'next_role_id' => $next_role,
                 ];
-
-
 
                 if ((int) $role->id === 19) {
                     $updateData['cutted_at'] = now();
@@ -1071,7 +1089,7 @@ class DocenteteController extends Controller
                         'montage_at' => null,
                         'montage_by' => null,
                         'peinture_at' => null,
-                        'peinture_by' => null
+                        'peinture_by' => null,
                     ]);
                 }
 
