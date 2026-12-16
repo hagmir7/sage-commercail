@@ -972,8 +972,6 @@ class DocenteteController extends Controller
                 throw new \Exception('Les lignes doivent appartenir au même document.');
             }
 
-            $fabricationRoleId = Role::where('name', 'fabrication')->value('id');
-
             foreach ($lines as $line) {
                 if ($line->validated == 1 || $line->complation_date) {
                     throw new \Exception("La ligne {$line->id} est verrouillée.");
