@@ -978,11 +978,6 @@ class DocenteteController extends Controller
                 if ($line->validated == 1 || $line->complation_date) {
                     throw new \Exception("La ligne {$line->id} est verrouillée.");
                 }
-
-                // Don't overwrite a line still in fabrication
-                if ($line->role_id == $fabricationRoleId && !auth()->user()->hasRole('preparation')) {
-                    throw new \Exception("La ligne {$line->id} est déjà en fabrication.");
-                }
             }
 
             /*
